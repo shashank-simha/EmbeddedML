@@ -3,15 +3,24 @@ const char* html = R"rawliteral(
 <html>
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+<style>
+  body { font-family: Arial, sans-serif; margin: 20px; }
+  h1 { margin-bottom: 20px; }
+  .controls { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+  .controls button, .controls input[type='file'] { padding: 10px 15px; font-size: 16px; cursor: pointer; }
+  #uploadedCanvas { border: 1px solid #000; width: 280px; height: 280px; image-rendering: pixelated; }
+</style>
 </head>
 <body>
 <h1>ESP32 Control Panel</h1>
-<input type='file' id='image' accept='image/*'>
-<button onclick='uploadImage()'>Upload Image</button>
-<button onclick='fetch("/action?name=Train")'>Train</button>
-<button onclick='fetch("/action?name=Test")'>Test</button>
-<button onclick='fetch("/action?name=Infer")'>Infer</button>
-<img id='uploadedImage' src='' style='display: none; max-width: 100%; margin-top: 10px;'>
+<div class="controls">
+  <input type="file" id="image" accept="image/bmp">
+  <button onclick="uploadImage()">Upload Image</button>
+  <button onclick='fetch("/action?name=Train")'>Train</button>
+  <button onclick='fetch("/action?name=Test")'>Test</button>
+  <button onclick='fetch("/action?name=Infer")'>Infer</button>
+</div>
+<canvas id="uploadedCanvas"></canvas>
 <script>
 async function uploadImage() {
   const fileInput = document.getElementById('image');
@@ -20,21 +29,28 @@ async function uploadImage() {
     console.error('No file selected');
     return;
   }
+
   const formData = new FormData();
   formData.append('image', file);
+
+  // Convert to data URL for canvas display
+  const reader = new FileReader();
+  reader.onload = function(event) {
+    const canvas = document.getElementById('uploadedCanvas');
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    img.onload = function() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    };
+    img.src = event.target.result;
+  };
+  reader.readAsDataURL(file);
+
   try {
     const response = await fetch('/upload', { method: 'POST', body: formData });
     if (response.ok) {
-      const imgResponse = await fetch('/image?' + new Date().getTime());
-      if (imgResponse.ok) {
-        const imgData = await imgResponse.text();
-        const img = document.getElementById('uploadedImage');
-        img.src = 'data:image/jpeg;base64,' + imgData;
-        img.style.display = 'block';
-        console.log('Image loaded successfully');
-      } else {
-        console.error('Failed to load image:', imgResponse.status);
-      }
+      console.log('Upload completed');
     } else {
       console.error('Upload failed:', response.status);
     }

@@ -9,6 +9,8 @@
 #include "index_html.h"
 
 // Increase loopTask stack size for ML workloads
+// Might require more space, but constrained by memory intensive webserver.
+// If app crashes, disable the webserver and increase the stack here
 SET_LOOP_TASK_STACK_SIZE(128 * 1024);
 
 // SD card pins
