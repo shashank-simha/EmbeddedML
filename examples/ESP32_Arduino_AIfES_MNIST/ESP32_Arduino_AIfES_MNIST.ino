@@ -68,41 +68,49 @@ enum class PendingAction { NONE, TRAIN, TEST, INFER };
 volatile PendingAction pendingAction = PendingAction::NONE;
 
 // ---------------- Logger ----------------
-void serial_web_printf_sink(const String& message) {
-  Serial.println(message);
-  if (webLogger) webLogger->log(message);
+void serial_web_printf_sink(const char* fmt, va_list args) {
+    char buffer[512];
+    vsnprintf(buffer, sizeof(buffer), fmt, args);
+
+    // Serial output (no extra newline, keeps exact formatting)
+    Serial.printf("%s", buffer);
+
+    // Web output (same formatted string, with timestamp)
+    if (webLogger) {
+        webLogger->log(String(buffer));
+    }
 }
 
 void logWaitingPrompt() {
-  serial_web_printf_sink("Click Train/Test on web interface or type 'train'/'test' in serial. For inference, use web interface.");
+  LOG_INFO("Click Train/Test on web interface or type 'train'/'test' in serial. For inference, use web interface.");
 }
 
 // ---------------- Actions ----------------
 void handleTrainRequest() {
   if (currentState != TaskState::IDLE) {
-    serial_web_printf_sink("Training blocked: another task is running.");
+    LOG_WARN("Training blocked: another task is running.");
     return;
   }
   pendingAction = PendingAction::TRAIN;
-  serial_web_printf_sink("Train request queued.");
+  LOG_INFO("Train request queued.");
 }
 
 void handleTestRequest() {
   if (currentState != TaskState::IDLE) {
-    serial_web_printf_sink("Testing blocked: another task is running.");
+    LOG_WARN("Testing blocked: another task is running.");
     return;
   }
   pendingAction = PendingAction::TEST;
-  serial_web_printf_sink("Test request queued.");
+  LOG_INFO("Test request queued.");
 }
 
 void handleInferRequest() {
   if (currentState != TaskState::IDLE) {
-    serial_web_printf_sink("Inference blocked: another task is running.");
+    LOG_WARN("Inference blocked: another task is running.");
     return;
   }
   pendingAction = PendingAction::INFER;
-  serial_web_printf_sink("Infer request queued.");
+  LOG_INFO("Infer request queued.");
 }
 
 // ---------------- Setup ----------------
@@ -116,25 +124,26 @@ void setup() {
   webServer.addAction("Infer", handleInferRequest);
   webServer.begin(ssid, password, html, webLogger->getLoggerUI(), webLogger);
 
-  serial_web_printf_sink("WiFi Connected: " + WiFi.localIP().toString());
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");  // set timezone offset later if needed
+  LOG_INFO("WiFi Connected: %s", WiFi.localIP().toString());
 
-  set_log_sink(serial_printf_sink);
+  set_log_sink(serial_web_printf_sink);
   set_log_level(LOG_LEVEL_DEBUG);
   LOG_INFO("Logger initialized at level %d", get_log_level());
 
   SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0);
   if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
-    Serial.println("Card Mount Failed");
+    LOG_ERROR("Card Mount Failed");
     while (1);
   }
 
   if (!psramInit()) {
-    Serial.println(F("PSRAM init failed"));
+    LOG_ERROR("PSRAM init failed");
     while (1);
   }
 
   if (!SPIFFS.begin(false)) {
-    Serial.println("SPIFFS Mount Failed, continuing with current parameters");
+    LOG_ERROR("SPIFFS Mount Failed, continuing with current parameters");
   }
 
   // Dataset config
@@ -161,7 +170,7 @@ void setup() {
   model = new MNISTModel(model_cfg, "/params.bin", new SPIFFSFileAdapter());
   model->init();
 
-  serial_web_printf_sink("Model initialized.");
+  LOG_INFO("Model initialized.");
   logWaitingPrompt();
 }
 
@@ -184,7 +193,7 @@ void loop() {
   if (pendingAction != PendingAction::NONE) {
     if (pendingAction == PendingAction::TRAIN) {
       currentState = TaskState::TRAINING;
-      serial_web_printf_sink("Training started...");
+      LOG_INFO("Training started...");
       train_ds->reset();
       model->train(*train_ds,
                    NUM_TRAIN_CHUNKS * NUM_IMAGES_PER_TRAIN_CHUNK,
@@ -194,14 +203,14 @@ void loop() {
       logWaitingPrompt();
     } else if (pendingAction == PendingAction::TEST) {
       currentState = TaskState::TESTING;
-      serial_web_printf_sink("Testing started...");
+      LOG_INFO("Testing started...");
       test_ds->reset();
       model->test(*test_ds, NUM_TEST_CHUNKS * NUM_IMAGES_PER_TEST_CHUNK);
       currentState = TaskState::IDLE;
       logWaitingPrompt();
     } else if (pendingAction == PendingAction::INFER) {
       currentState = TaskState::INFERENCING;
-      serial_web_printf_sink("Inference started...");
+      LOG_INFO("Inference started...");
       // TODO: inference code
       currentState = TaskState::IDLE;
       logWaitingPrompt();
