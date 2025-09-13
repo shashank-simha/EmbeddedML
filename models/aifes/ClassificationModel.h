@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "EmbeddedML/models/aifes/AIfESModel.h"
+#include "AIfESModel.h"
 #include "EmbeddedML/core/DatasetBase.h"
 
 /**

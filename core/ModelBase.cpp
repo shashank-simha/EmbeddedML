@@ -1,6 +1,6 @@
 #include <cstdlib>
 
-#include "EmbeddedML/core/ModelBase.h"
+#include "ModelBase.h"
 
 ModelBase::ModelBase(const ModelConfig& cfg)
     : config(cfg)
