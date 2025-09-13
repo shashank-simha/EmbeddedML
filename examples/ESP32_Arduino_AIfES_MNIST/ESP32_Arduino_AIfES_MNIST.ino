@@ -4,15 +4,19 @@
 #include <string>
 
 #include <EmbeddedML.h>
+#include "WebServer.h"
+#include "WebLogger.h"
+#include "index_html.h"
 
-// Set stack size for loopTask to handle large buffers and AIfES internals
-SET_LOOP_TASK_STACK_SIZE(256 * 1024);  // 256KB
+// Increase loopTask stack size for ML workloads
+SET_LOOP_TASK_STACK_SIZE(128 * 1024);
 
 // SD card pins
 #define SD_MMC_CMD 38
 #define SD_MMC_CLK 39
 #define SD_MMC_D0  40
 
+// Training config
 #define NUM_TRAIN_CHUNKS 5
 #define NUM_IMAGES_PER_TRAIN_CHUNK 2000
 #define NUM_TEST_CHUNKS 1
@@ -23,6 +27,10 @@ SET_LOOP_TASK_STACK_SIZE(256 * 1024);  // 256KB
 #define EARLY_STOPPING true
 #define EARLY_STOPPING_TARGET_LOSS 0.075
 
+const char* ssid = "fedora";
+const char* password = "12345678";
+
+// File paths
 std::vector<std::string> train_image_files = {
     "/mnist_chunks/train_images_chunk0.bin",
     "/mnist_chunks/train_images_chunk1.bin",
@@ -38,116 +46,186 @@ std::vector<std::string> train_label_files = {
     "/mnist_chunks/train_labels_chunk4.bin"
 };
 std::vector<std::string> test_image_files = {
-    "/mnist_chunks/test_images_chunk0.bin",
-    "/mnist_chunks/test_images_chunk1.bin",
-    "/mnist_chunks/test_images_chunk2.bin",
-    "/mnist_chunks/test_images_chunk3.bin",
-    "/mnist_chunks/test_images_chunk4.bin"
+    "/mnist_chunks/test_images_chunk0.bin"
 };
 std::vector<std::string> test_label_files = {
-    "/mnist_chunks/test_labels_chunk0.bin",
-    "/mnist_chunks/test_labels_chunk1.bin",
-    "/mnist_chunks/test_labels_chunk2.bin",
-    "/mnist_chunks/test_labels_chunk3.bin",
-    "/mnist_chunks/test_labels_chunk4.bin"
+    "/mnist_chunks/test_labels_chunk0.bin"
 };
 
+// Global objects
 MNISTModel* model = nullptr;
 SDCardDataset<uint8_t, uint8_t>* train_ds = nullptr;
 SDCardDataset<uint8_t, uint8_t>* test_ds = nullptr;
 
-void normalize(const void* raw_input, const void* raw_label,
-               void* dst_input, void* dst_label,
-               size_t batch_size);
+WebServer webServer;
+WebLogger* webLogger = nullptr;
 
+// ---------------- State Machine ----------------
+enum class TaskState { IDLE, TRAINING, TESTING, INFERENCING };
+TaskState currentState = TaskState::IDLE;
+
+enum class PendingAction { NONE, TRAIN, TEST, INFER };
+volatile PendingAction pendingAction = PendingAction::NONE;
+
+// ---------------- Logger ----------------
+void serial_web_printf_sink(const String& message) {
+  Serial.println(message);
+  if (webLogger) webLogger->log(message);
+}
+
+void logWaitingPrompt() {
+  serial_web_printf_sink("Click Train/Test on web interface or type 'train'/'test' in serial. For inference, use web interface.");
+}
+
+// ---------------- Actions ----------------
+void handleTrainRequest() {
+  if (currentState != TaskState::IDLE) {
+    serial_web_printf_sink("Training blocked: another task is running.");
+    return;
+  }
+  pendingAction = PendingAction::TRAIN;
+  serial_web_printf_sink("Train request queued.");
+}
+
+void handleTestRequest() {
+  if (currentState != TaskState::IDLE) {
+    serial_web_printf_sink("Testing blocked: another task is running.");
+    return;
+  }
+  pendingAction = PendingAction::TEST;
+  serial_web_printf_sink("Test request queued.");
+}
+
+void handleInferRequest() {
+  if (currentState != TaskState::IDLE) {
+    serial_web_printf_sink("Inference blocked: another task is running.");
+    return;
+  }
+  pendingAction = PendingAction::INFER;
+  serial_web_printf_sink("Infer request queued.");
+}
+
+// ---------------- Setup ----------------
 void setup() {
-    Serial.begin(115200);
-    while (!Serial);
+  Serial.begin(115200);
+  while (!Serial);
 
-    set_log_sink(serial_printf_sink);
+  webLogger = new WebLogger(webServer.ws);
+  webServer.addAction("Train", handleTrainRequest);
+  webServer.addAction("Test", handleTestRequest);
+  webServer.addAction("Infer", handleInferRequest);
+  webServer.begin(ssid, password, html, webLogger->getLoggerUI(), webLogger);
 
-    set_log_level(LOG_LEVEL_DEBUG); // now global + runtime
-    LOG_INFO("Logger initialized at level %d", get_log_level());
+  serial_web_printf_sink("WiFi Connected: " + WiFi.localIP().toString());
 
-    SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0);
-    if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
-        Serial.println("Card Mount Failed");
-        while (1);
-    }
-    uint8_t cardType = SD_MMC.cardType();
-    if(cardType == CARD_NONE) {
-        Serial.println("No SD_MMC card attached");
-        while (1);
-    }
+  set_log_sink(serial_printf_sink);
+  set_log_level(LOG_LEVEL_DEBUG);
+  LOG_INFO("Logger initialized at level %d", get_log_level());
 
-    if (!psramInit()) {
-        Serial.println(F("PSRAM init failed"));
-        while (1);
-    }
+  SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0);
+  if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
+    Serial.println("Card Mount Failed");
+    while (1);
+  }
 
-    if (!SPIFFS.begin(false)) {
-        Serial.println("SPIFFS Mount Failed, continuing with current parameters");
-    }
+  if (!psramInit()) {
+    Serial.println(F("PSRAM init failed"));
+    while (1);
+  }
 
-    // --- Build dataset config ---
-    DatasetConfig db_cfg;
-    db_cfg.input_shape = {1, 28, 28};
-    db_cfg.label_shape = {1};
-    db_cfg.alloc_strategy = AllocationStrategy::Lazy;
-    db_cfg.end_policy = BatchEndPolicy::DropLast;
-    db_cfg.allocator_fn = ps_malloc;
-    db_cfg.free_fn = free;
+  if (!SPIFFS.begin(false)) {
+    Serial.println("SPIFFS Mount Failed, continuing with current parameters");
+  }
 
-    // Instantiate Dataset after memory/SD ready
-    train_ds = new SDCardDataset<uint8_t, uint8_t>(db_cfg, train_image_files, train_label_files, new SDMMCFileAdapter());
-    train_ds->set_transform(normalize);
-    test_ds = new SDCardDataset<uint8_t, uint8_t>(db_cfg, test_image_files, test_label_files, new SDMMCFileAdapter());
-    test_ds->set_transform(normalize);
-    Serial.println("Dataset initialized");
+  // Dataset config
+  DatasetConfig db_cfg;
+  db_cfg.input_shape = {1, 28, 28};
+  db_cfg.label_shape = {1};
+  db_cfg.alloc_strategy = AllocationStrategy::Lazy;
+  db_cfg.end_policy = BatchEndPolicy::DropLast;
+  db_cfg.allocator_fn = ps_malloc;
+  db_cfg.free_fn = free;
 
-    // --- Build dataset config ---
-    ModelConfig model_cfg;
-    model_cfg.input_shape = {1, 28, 28};
-    model_cfg.output_shape = {1};
-    model_cfg.allocator_fn = ps_malloc;
-    model_cfg.free_fn = free;
+  train_ds = new SDCardDataset<uint8_t, uint8_t>(db_cfg, train_image_files, train_label_files, new SDMMCFileAdapter());
+  train_ds->set_transform(normalize);
 
-    model = new MNISTModel(model_cfg, "/params.bin", new SPIFFSFileAdapter());
-    model->init();
-    Serial.println("Model initialized");
+  test_ds = new SDCardDataset<uint8_t, uint8_t>(db_cfg, test_image_files, test_label_files, new SDMMCFileAdapter());
+  test_ds->set_transform(normalize);
 
-    Serial.println(F("Type 't' to train and test the model"));
+  ModelConfig model_cfg;
+  model_cfg.input_shape = {1, 28, 28};
+  model_cfg.output_shape = {1};
+  model_cfg.allocator_fn = ps_malloc;
+  model_cfg.free_fn = free;
+
+  model = new MNISTModel(model_cfg, "/params.bin", new SPIFFSFileAdapter());
+  model->init();
+
+  serial_web_printf_sink("Model initialized.");
+  logWaitingPrompt();
 }
 
+// ---------------- Loop ----------------
 void loop() {
-    if (Serial.available() > 0) {
-        String cmd = Serial.readString();
-        if (cmd.indexOf("t") > -1) {
-            train_ds->reset();
-            model->train(*train_ds, NUM_TRAIN_CHUNKS * NUM_IMAGES_PER_TRAIN_CHUNK, BATCH_SIZE, EPOCHS, RETRAIN, EARLY_STOPPING, EARLY_STOPPING_TARGET_LOSS);
-            test_ds->reset();
-            model->test(*test_ds, NUM_TEST_CHUNKS * NUM_IMAGES_PER_TEST_CHUNK);
-        }
+  webServer.handle();
+
+  // Handle serial commands -> also queue
+  if (Serial.available() > 0) {
+    String cmd = Serial.readString();
+    cmd.trim();
+    if (cmd.equalsIgnoreCase("train")) {
+      handleTrainRequest();
+    } else if (cmd.equalsIgnoreCase("test")) {
+      handleTestRequest();
     }
+  }
+
+  // Process pending actions in loop context
+  if (pendingAction != PendingAction::NONE) {
+    if (pendingAction == PendingAction::TRAIN) {
+      currentState = TaskState::TRAINING;
+      serial_web_printf_sink("Training started...");
+      train_ds->reset();
+      model->train(*train_ds,
+                   NUM_TRAIN_CHUNKS * NUM_IMAGES_PER_TRAIN_CHUNK,
+                   BATCH_SIZE, EPOCHS, RETRAIN,
+                   EARLY_STOPPING, EARLY_STOPPING_TARGET_LOSS);
+      currentState = TaskState::IDLE;
+      logWaitingPrompt();
+    } else if (pendingAction == PendingAction::TEST) {
+      currentState = TaskState::TESTING;
+      serial_web_printf_sink("Testing started...");
+      test_ds->reset();
+      model->test(*test_ds, NUM_TEST_CHUNKS * NUM_IMAGES_PER_TEST_CHUNK);
+      currentState = TaskState::IDLE;
+      logWaitingPrompt();
+    } else if (pendingAction == PendingAction::INFER) {
+      currentState = TaskState::INFERENCING;
+      serial_web_printf_sink("Inference started...");
+      // TODO: inference code
+      currentState = TaskState::IDLE;
+      logWaitingPrompt();
+    }
+    pendingAction = PendingAction::NONE;  // clear after processing
+  }
 }
 
+// ---------------- Normalize ----------------
 void normalize(const void* raw_input, const void* raw_label,
                void* dst_input, void* dst_label,
-               size_t batch_size)
-{
-    const uint8_t* in_u8  = reinterpret_cast<const uint8_t*>(raw_input); // raw MNIST images
-    float*         in_f32 = reinterpret_cast<float*>(dst_input);         // destination (float)
+               size_t batch_size) {
+  const uint8_t* in_u8  = reinterpret_cast<const uint8_t*>(raw_input);
+  float* in_f32 = reinterpret_cast<float*>(dst_input);
 
-    for (size_t i = 0; i < batch_size * INPUT_CHANNELS * INPUT_HEIGHT * INPUT_WIDTH; ++i) {
-        in_f32[i] = static_cast<float>(in_u8[i]) / 255.0f;
+  for (size_t i = 0; i < batch_size * INPUT_CHANNELS * INPUT_HEIGHT * INPUT_WIDTH; ++i) {
+    in_f32[i] = static_cast<float>(in_u8[i]) / 255.0f;
+  }
+
+  if (raw_label && dst_label) {
+    const uint8_t* lbl_u8  = reinterpret_cast<const uint8_t*>(raw_label);
+    uint32_t* lbl_u32 = reinterpret_cast<uint32_t*>(dst_label);
+    for (size_t i = 0; i < batch_size; ++i) {
+      lbl_u32[i] = static_cast<uint32_t>(lbl_u8[i]);
     }
-
-    if (raw_label && dst_label) {
-        const uint8_t* lbl_u8  = reinterpret_cast<const uint8_t*>(raw_label); // raw labels
-        uint32_t*      lbl_u32 = reinterpret_cast<uint32_t*>(dst_label);      // destination (uint32)
-
-        for (size_t i = 0; i < batch_size; ++i) {
-            lbl_u32[i] = static_cast<uint32_t>(lbl_u8[i]);
-        }
-    }
+  }
 }
