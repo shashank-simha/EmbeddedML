@@ -1,8 +1,8 @@
 #pragma once
 #include <aifes.h>
 
-#include "EmbeddedML/core/ModelBase.h"
-#include "EmbeddedML/core/FileAdapter.h"
+#include "core/ModelBase.h"
+#include "core/FileAdapter.h"
 
 /**
  * @brief Task-agnostic base class for AIfES models.

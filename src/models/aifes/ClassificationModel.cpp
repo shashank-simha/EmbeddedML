@@ -2,7 +2,7 @@
 #include <cstring>
 
 #include "ClassificationModel.h"
-#include "EmbeddedML/utils/logger.h"
+#include "utils/logger.h"
 
 ClassificationModel::ClassificationModel(const ModelConfig& cfg,
                                          const char* param_path,

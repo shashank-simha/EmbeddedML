@@ -3,7 +3,7 @@
 #include <functional>
 #include <cstddef>
 
-#include "EmbeddedML/utils/logger.h"
+#include "utils/logger.h"
 
 /**
  * @brief Configuration for a model instance.

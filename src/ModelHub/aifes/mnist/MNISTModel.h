@@ -1,7 +1,7 @@
 #pragma once
-#include "EmbeddedML/core/DatasetBase.h"
-#include "EmbeddedML/core/FileAdapter.h"
-#include "EmbeddedML/models/aifes/ClassificationModel.h"
+#include "core/DatasetBase.h"
+#include "core/FileAdapter.h"
+#include "models/aifes/ClassificationModel.h"
 
 // ============================
 // MNIST Model Configuration

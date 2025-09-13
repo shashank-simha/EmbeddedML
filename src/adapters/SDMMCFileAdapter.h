@@ -1,40 +1,45 @@
 #pragma once
-#include <SPIFFS.h>
-#include "EmbeddedML/core/FileAdapter.h"
+#include <SD_MMC.h>
+#include <FS.h>
+
+#include "core/FileAdapter.h"
 
 /**
- * @brief SPIFFS implementation of FileAdapter for Arduino/ESP32.
+ * @brief SD_MMC implementation of FileAdapter for Arduino/ESP32.
  */
-class SPIFFSFileAdapter : public FileAdapter {
+class SDMMCFileAdapter : public FileAdapter {
 public:
-    SPIFFSFileAdapter() : file_open(false) {}
-    ~SPIFFSFileAdapter() override { close(); }
+    SDMMCFileAdapter() : file_open(false) {}
+    ~SDMMCFileAdapter() override { close(); }
 
     /**
-     * @brief Open a file from SPIFFS.
+     * @brief Open a file from SD_MMC.
+     *
+     * Maps FileAdapter::OpenMode to Arduino FS modes.
      */
     bool open(const std::string& path, OpenMode mode = OpenMode::READ) override {
         close(); // close any previously open file
 
         switch (mode) {
             case OpenMode::READ:
-                file = SPIFFS.open(path.c_str(), FILE_READ);
+                file = SD_MMC.open(path.c_str(), FILE_READ);
                 break;
             case OpenMode::WRITE:
-                file = SPIFFS.open(path.c_str(), FILE_WRITE);
+                file = SD_MMC.open(path.c_str(), FILE_WRITE);
                 break;
             case OpenMode::APPEND:
-                // SPIFFS supports append mode directly
-                file = SPIFFS.open(path.c_str(), FILE_APPEND);
+                // Arduino FS does not directly support append, so emulate:
+                file = SD_MMC.open(path.c_str(), FILE_APPEND);
                 if (!file) {
                     // fallback: open write and seek to end
-                    file = SPIFFS.open(path.c_str(), FILE_WRITE);
+                    file = SD_MMC.open(path.c_str(), FILE_WRITE);
                     if (file) file.seek(file.size());
                 }
                 break;
             case OpenMode::READWRITE:
-                // SPIFFS does not have explicit readwrite, open in write mode
-                file = SPIFFS.open(path.c_str(), FILE_WRITE);
+                // No direct support: open in write, but allow read ops too.
+                // FILE_WRITE allows both read & write on ESP32 FS.
+                file = SD_MMC.open(path.c_str(), FILE_WRITE);
                 break;
         }
 
@@ -79,14 +84,6 @@ public:
     size_t tell() const override {
         if (!file_open) return 0;
         return file.position();
-    }
-
-    bool remove(const char* path) override {
-        return SPIFFS.remove(path);
-    }
-
-    bool rename(const char* old_path, const char* new_path) override {
-        return SPIFFS.rename(old_path, new_path);
     }
 
 private:

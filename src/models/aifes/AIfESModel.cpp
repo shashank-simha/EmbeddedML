@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "AIfESModel.h"
-#include "EmbeddedML/utils/logger.h"
+#include "utils/logger.h"
 
 AIfESModel::AIfESModel(const ModelConfig& cfg,
                        const char* param_path,

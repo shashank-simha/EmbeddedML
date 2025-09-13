@@ -6,7 +6,7 @@
 #include <functional>
 #include <cstdlib>
 
-#include "EmbeddedML/utils/logger.h"
+#include "utils/logger.h"
 
 /**
  * @brief Allocation strategy for dataset buffers.

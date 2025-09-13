@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "AIfESModel.h"
-#include "EmbeddedML/core/DatasetBase.h"
+#include "core/DatasetBase.h"
 
 /**
  * @brief Generic base class for classification tasks.

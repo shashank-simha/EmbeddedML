@@ -4,9 +4,9 @@
 #include <string>
 #include <cstddef>
 
-#include "EmbeddedML/core/DatasetBase.h"
-#include "EmbeddedML/core/FileAdapter.h"
-#include "EmbeddedML/utils/logger.h"
+#include "core/DatasetBase.h"
+#include "core/FileAdapter.h"
+#include "utils/logger.h"
 
 /**
  * @brief Dataset implementation that streams samples from SD card (or any file system).

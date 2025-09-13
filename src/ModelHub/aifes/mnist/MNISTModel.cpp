@@ -1,7 +1,7 @@
 #include <cstdint>
 
 #include "MNISTModel.h"
-#include "EmbeddedML/utils/logger.h"
+#include "utils/logger.h"
 
 MNISTModel::MNISTModel(const ModelConfig& cfg,
                        const char* param_file_path,
