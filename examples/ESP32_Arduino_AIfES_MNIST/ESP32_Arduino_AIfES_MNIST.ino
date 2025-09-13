@@ -111,9 +111,34 @@ void handleInferRequest() {
     LOG_WARN("Inference blocked: another task is running.");
     return;
   }
+
+  // Check if there is a valid uploaded image
+  if (!webServer.imageValid) {
+    LOG_WARN("Inference blocked: no valid image uploaded.");
+    return;
+  }
+
   pendingAction = PendingAction::INFER;
   LOG_INFO("Infer request queued.");
+
+  currentState = TaskState::INFERENCING;
+
+  // Allocate buffer for normalized input (1 image, INPUT_CHANNELS*28*28)
+  float normalizedInput[INPUT_CHANNELS * INPUT_HEIGHT * INPUT_WIDTH];
+
+  // Normalize the uploaded image (batch_size = 1)
+  normalize(webServer.imageData.data(), nullptr, normalizedInput, nullptr, 1);
+
+  // Run inference
+  uint32_t predictedClass = model->infer(normalizedInput);
+
+  // Log the result
+  LOG_INFO("Inference completed. Predicted class: %u", predictedClass);
+
+  currentState = TaskState::IDLE;
+  pendingAction = PendingAction::NONE;
 }
+
 
 // ---------------- Setup ----------------
 void setup() {

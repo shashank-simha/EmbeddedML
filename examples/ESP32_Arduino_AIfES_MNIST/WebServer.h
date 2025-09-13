@@ -16,6 +16,7 @@ public:
   AsyncWebSocket ws;
   std::map<String, void(*)()> actionCallbacks;
   std::vector<uint8_t> imageData;   // Store raw BMP data
+  bool imageValid;
   WebLogger* logger; // Add logger reference
 
   WebServer();
