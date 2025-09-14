@@ -1,7 +1,7 @@
 # MNIST Classifier on ESP32 with EmbeddedML and AIfES
 
 ## 1. Description
-This project implements an **MNIST digit classifier** on the ESP32 using the [EmbeddedML library](#)'s wrapper around [AIfES](https://aifes.ai/). It enables **on-device training and inference** of a compact convolutional neural network (CNN) for handwritten digit recognition. The ESP32 processes a subset (10,000 samples) of the MNIST dataset, with weights saved for reuse.
+This project implements an **MNIST digit classifier** on the ESP32 using the [EmbeddedML library](https://github.com/shashank-simha/EmbeddedML/)'s wrapper around [AIfES](https://aifes.ai/). It enables **on-device training and inference** of a compact convolutional neural network (CNN) for handwritten digit recognition. The ESP32 processes a subset (10,000 samples) of the MNIST dataset, with weights saved for reuse.
 
 The dataset is pre-processed into binary chunks stored on an SD card, loaded into PSRAM for training and inference. A **web server** allows remote monitoring, inference, and interaction via a browser. Host-side utilities generate datasets, parameters, and test images.
 
