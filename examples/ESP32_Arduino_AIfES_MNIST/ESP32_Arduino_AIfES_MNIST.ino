@@ -111,34 +111,13 @@ void handleInferRequest() {
     LOG_WARN("Inference blocked: another task is running.");
     return;
   }
-
-  // Check if there is a valid uploaded image
   if (!webServer.imageValid) {
     LOG_WARN("Inference blocked: no valid image uploaded.");
     return;
   }
-
   pendingAction = PendingAction::INFER;
   LOG_INFO("Infer request queued.");
-
-  currentState = TaskState::INFERENCING;
-
-  // Allocate buffer for normalized input (1 image, INPUT_CHANNELS*28*28)
-  float normalizedInput[INPUT_CHANNELS * INPUT_HEIGHT * INPUT_WIDTH];
-
-  // Normalize the uploaded image (batch_size = 1)
-  normalize(webServer.imageData.data(), nullptr, normalizedInput, nullptr, 1);
-
-  // Run inference
-  uint32_t predictedClass = model->infer(normalizedInput);
-
-  // Log the result
-  LOG_INFO("Inference completed. Predicted class: %u", predictedClass);
-
-  currentState = TaskState::IDLE;
-  pendingAction = PendingAction::NONE;
 }
-
 
 // ---------------- Setup ----------------
 void setup() {
@@ -155,7 +134,7 @@ void setup() {
   LOG_INFO("WiFi Connected: %s", WiFi.localIP().toString());
 
   set_log_sink(serial_web_printf_sink);
-  set_log_level(LOG_LEVEL_DEBUG);
+  set_log_level(LOG_LEVEL_INFO);
   LOG_INFO("Logger initialized at level %d", get_log_level());
 
   SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0);
@@ -238,7 +217,18 @@ void loop() {
     } else if (pendingAction == PendingAction::INFER) {
       currentState = TaskState::INFERENCING;
       LOG_INFO("Inference started...");
-      // TODO: inference code
+      if (!webServer.imageValid) {
+        LOG_WARN("Inference aborted: no valid image uploaded.");
+        currentState = TaskState::IDLE;
+        pendingAction = PendingAction::NONE;
+        logWaitingPrompt();
+        return;
+      }
+      float normalizedInput[INPUT_CHANNELS * INPUT_HEIGHT * INPUT_WIDTH];
+      normalize(webServer.imageData.data(), nullptr, normalizedInput, nullptr, 1);
+      LOG_DEBUG("imageData size: %u", webServer.imageData.size());
+      uint32_t predictedClass = model->infer(normalizedInput);
+      LOG_INFO("Inference completed. Predicted class: %u", predictedClass);
       currentState = TaskState::IDLE;
       logWaitingPrompt();
     }

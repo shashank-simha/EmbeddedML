@@ -1,7 +1,7 @@
 #include "WebServer.h"
 #include "WebLogger.h"
 
-// --- Simple BMP validation (28x28, 24-bit) ---
+// --- Simple BMP validation (28x28, 8-bit) ---
 bool WebServer::isValidBMP(const uint8_t* data, size_t len) {
   if (len < 54) return false; // Minimum BMP header size
   if (data[0] != 'B' || data[1] != 'M') return false; // Signature check
@@ -103,53 +103,48 @@ void WebServer::handleUpload(AsyncWebServerRequest *request, String filename, si
 
   if (final) {
     if (isValidBMP(tempBuffer.data(), tempBuffer.size())) {
-    const size_t HEADER_SIZE = 54;
-    const size_t WIDTH = 28;
-    const size_t HEIGHT = 28;
-    const size_t ROW_SIZE = ((WIDTH * 1 + 3) / 4) * 4;
+      const size_t HEADER_SIZE = 54;
+      const size_t WIDTH = 28;
+      const size_t HEIGHT = 28;
+      const size_t ROW_SIZE = ((WIDTH * 1 + 3) / 4) * 4;
 
-    imageData.clear();
-    imageData.reserve(WIDTH * HEIGHT);
+      imageData.clear();
+      imageData.reserve(WIDTH * HEIGHT);
 
-    const uint8_t* bmpData = tempBuffer.data();
-    uint32_t biClrUsed = *(uint32_t*)&bmpData[46]; // Palette size
-    size_t pixelOffset = HEADER_SIZE + (biClrUsed ? biClrUsed * 4 : 0);
-    const uint8_t* bmpPixels = bmpData + pixelOffset;
+      const uint8_t* bmpData = tempBuffer.data();
+      uint32_t biClrUsed = *(uint32_t*)&bmpData[46]; // Palette size
+      size_t pixelOffset = HEADER_SIZE + (biClrUsed ? biClrUsed * 4 : 0);
+      const uint8_t* bmpPixels = bmpData + pixelOffset;
 
-    // Log for debugging
-    Serial.printf("biClrUsed: %u, pixelOffset: %u, First 5 pixels: %u %u %u %u %u\n",
-                  biClrUsed, pixelOffset, bmpPixels[0], bmpPixels[1], bmpPixels[2], bmpPixels[3], bmpPixels[4]);
-
-    // Copy pixels in top-down order to match raw binary
-    int32_t height = *(int32_t*)&bmpData[22];
-    bool isBottomUp = height > 0;
-    for (int y = 0; y < HEIGHT; y++) {
-      int bmpY = isBottomUp ? (HEIGHT - 1 - y) : y; // Flip if bottom-up
-      const uint8_t* rowStart = bmpPixels + bmpY * ROW_SIZE;
-      for (int x = 0; x < WIDTH; x++) {
-        uint8_t intensity = rowStart[x];
-        imageData.push_back(intensity);
+      int32_t height = *(int32_t*)&bmpData[22];
+      bool isBottomUp = height > 0;
+      for (int y = 0; y < HEIGHT; y++) {
+        int bmpY = isBottomUp ? (HEIGHT - 1 - y) : y; // Flip to top-down
+        const uint8_t* rowStart = bmpPixels + bmpY * ROW_SIZE;
+        for (int x = 0; x < WIDTH; x++) {
+          uint8_t intensity = rowStart[x];
+          imageData.push_back(intensity);
+        }
       }
-    }
 
-    // Verify imageData size
-    if (imageData.size() != WIDTH * HEIGHT) {
+      if (imageData.size() != WIDTH * HEIGHT) {
+        imageData.clear();
+        imageValid = false;
+        Serial.println("Invalid imageData size: expected 784");
+        if (logger) logger->log("Invalid imageData size!");
+        tempBuffer.clear();
+        return;
+      }
+
+      imageValid = true;
+      Serial.println("Valid 28x28 BMP uploaded, size: " + String(imageData.size()) + " bytes");
+      if (logger) logger->log("Valid 28x28 BMP uploaded, size: " + String(imageData.size()) + " bytes");
+    } else {
       imageData.clear();
       imageValid = false;
-      Serial.printf("Invalid imageData size: %u (expected 784)\n", imageData.size());
-      if (logger) logger->log("Invalid imageData size!");
-      return;
+      Serial.println("Invalid BMP uploaded!");
+      if (logger) logger->log("Invalid BMP uploaded!");
     }
-
-    imageValid = true;
-    Serial.println("Valid 28x28 BMP uploaded, size: " + String(imageData.size()) + " bytes");
-    if (logger) logger->log("Valid 28x28 BMP uploaded, size: " + String(imageData.size()) + " bytes");
-  } else {
-    imageData.clear();
-    imageValid = false;
-    Serial.println("Invalid BMP uploaded!");
-    if (logger) logger->log("Invalid BMP uploaded!");
-  }
     tempBuffer.clear();
   }
 }

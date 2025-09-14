@@ -1,4 +1,3 @@
-// WebLogger.cpp
 #include <time.h>
 #include "WebLogger.h"
 

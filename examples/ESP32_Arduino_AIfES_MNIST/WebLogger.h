@@ -1,4 +1,3 @@
-// WebLogger.h
 #ifndef WEB_LOGGER_H
 #define WEB_LOGGER_H
 
