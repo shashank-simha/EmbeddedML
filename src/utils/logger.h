@@ -105,7 +105,7 @@ inline void LOG_PROGRESS(int current, int total, const char* metric) {
         n += snprintf(buf + n, sizeof(buf) - n, "%c",
                       (i < pos ? '=' : (i == pos ? '>' : ' ')));
     }
-    snprintf(buf + n, sizeof(buf) - n, "] %d%% (%d/%d) %s\r\n",
+    snprintf(buf + n, sizeof(buf) - n, "] %3d%% (%d/%d) %s\r\n",
              percent, current, total, metric);
 
     va_list empty;

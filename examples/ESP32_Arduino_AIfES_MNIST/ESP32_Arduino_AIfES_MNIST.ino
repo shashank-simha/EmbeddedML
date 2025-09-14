@@ -71,16 +71,34 @@ volatile PendingAction pendingAction = PendingAction::NONE;
 
 // ---------------- Logger ----------------
 void serial_web_printf_sink(const char* fmt, va_list args) {
+  // Check if fmt is a plain string (no format specifiers except literal %)
+  bool isPlain = true;
+  for (const char* p = fmt; *p; ++p) {
+  if (*p == '%') {
+    if (*(p + 1) == '%') {
+      ++p; // Skip the second % (literal %)
+    } else if (*(p + 1) != '\0' && strchr("diouxXeEfFgGaAcspn", *(p + 1))) {
+      isPlain = false; // Found a format specifier (e.g., %d, %s)
+        break;
+      }
+    }
+  }
+
+  if (isPlain) {
+    // Plain string, output directly
+    Serial.print(fmt);
+    if (webLogger) {
+      webLogger->log(String(fmt));
+    }
+  } else {
+    // Formatted string, use vsnprintf
     char buffer[512];
     vsnprintf(buffer, sizeof(buffer), fmt, args);
-
-    // Serial output (no extra newline, keeps exact formatting)
     Serial.printf("%s", buffer);
-
-    // Web output (same formatted string, with timestamp)
     if (webLogger) {
-        webLogger->log(String(buffer));
+      webLogger->log(String(buffer));
     }
+  }
 }
 
 void logWaitingPrompt() {
