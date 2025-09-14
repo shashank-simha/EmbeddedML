@@ -11,7 +11,7 @@
 // Increase loopTask stack size for ML workloads
 // Might require more space, but constrained by memory intensive webserver.
 // If app crashes, disable the webserver and increase the stack here
-SET_LOOP_TASK_STACK_SIZE(128 * 1024);
+SET_LOOP_TASK_STACK_SIZE(192 * 1024);
 
 // SD card pins
 #define SD_MMC_CMD 38
@@ -74,11 +74,11 @@ void serial_web_printf_sink(const char* fmt, va_list args) {
   // Check if fmt is a plain string (no format specifiers except literal %)
   bool isPlain = true;
   for (const char* p = fmt; *p; ++p) {
-  if (*p == '%') {
-    if (*(p + 1) == '%') {
-      ++p; // Skip the second % (literal %)
-    } else if (*(p + 1) != '\0' && strchr("diouxXeEfFgGaAcspn", *(p + 1))) {
-      isPlain = false; // Found a format specifier (e.g., %d, %s)
+    if (*p == '%') {
+      if (*(p + 1) == '%') {
+        ++p; // Skip the second % (literal %)
+      } else if (*(p + 1) != '\0' && strchr("diouxXeEfFgGaAcspnz", *(p + 1))) {
+        isPlain = false; // Found a format specifier (e.g., %d, %s, %zu)
         break;
       }
     }
